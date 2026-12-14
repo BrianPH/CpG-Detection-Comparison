@@ -47,7 +47,9 @@ def run_synthetic(results_dir: Path, seed: int = 0) -> None:
     markov_metrics = metrics(confusion(intervals_to_mask(markov_calls, codes.size), truth, np.ones(codes.size, bool)))
 
     log_a, log_pi = build_hmm(a_plus, a_minus, mean_len_plus, mean_len_minus)
-    path, hmm_time = time_call(viterbi, codes, log_a, log_pi)
+    # repeats=1: viterbi is a pure-Python loop over positions: for a real
+    # chromosome (~tens of minutes), repeating it 3x for a median is wasteful.
+    path, hmm_time = time_call(viterbi, codes, log_a, log_pi, repeats=1)
     hmm_raw_calls = collapse_to_calls(path)
     hmm_post_calls = postprocess(hmm_raw_calls, max_gap=25, min_len=100)
     valid = np.ones(codes.size, dtype=bool)
