@@ -1,0 +1,9 @@
+name: cpg-hmm
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - numpy
+  - matplotlib
+  - pytest
+  - pyyaml

@@ -1,0 +1,9 @@
+data/
+*.npz
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.egg-info/
+results/*.png
+results/*.pdf
