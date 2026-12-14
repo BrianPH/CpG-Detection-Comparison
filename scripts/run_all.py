@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Train -> predict -> evaluate -> figures.
 
-Real-chromosome mode (--fold A/B) reads config.yaml's `paths` and `folds`
-and needs data/ populated per the README; it is not exercised in this
-repository yet. --synthetic runs the same pipeline end to end on a
-synth.generate_synthetic() sequence, which needs no downloaded data and is
-the fastest way to sanity-check every stage together (unit tests already
-cover each function in isolation).
+--tier1 reads config.yaml's `tier1` section (train=[chr19, chr20],
+test=[chr21, chr22] by default) and needs data/ populated per the README
+(genome FASTAs + cpgIslandExt). --synthetic runs the same stages end to end
+on a synth.generate_synthetic() sequence, which needs no downloaded data
+and is the fastest way to sanity-check every stage together (unit tests
+already cover each function in isolation). --fold A/B (the full odd/even
+autosome split) is not wired up yet.
 """
 
 from __future__ import annotations
@@ -18,11 +19,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 import numpy as np
+import yaml
 
 from cpg.evaluate import add_confusions, call_lengths, confusion, metrics, time_call
 from cpg.hmm import build_hmm, collapse_to_calls, postprocess, viterbi
+from cpg.io import read_cpg_island_ext
 from cpg.markov import calls_from_scores, count_transitions, estimate_matrix, log_odds, score_chromosome
-from cpg.regions import intervals_to_mask, mask_to_intervals
+from cpg.pipeline import evaluate_chromosome, train_markov
+from cpg.plots import figure_call_lengths, figure_promoter
+from cpg.regions import clip_intervals, intervals_to_mask, mask_to_intervals
 from cpg.synth import exaggerated_matrices, generate_synthetic
 
 
@@ -71,18 +76,119 @@ def run_synthetic(results_dir: Path, seed: int = 0) -> None:
     print("hmm_post:", hmm_post_metrics)
 
 
+def run_tier1(config_path: Path, results_dir: Path, max_gap: int, min_len: int) -> None:
+    """Tier 1 minimal result: train on config['tier1']['train'] chromosomes,
+    evaluate on config['tier1']['test'] chromosomes, write a metrics table
+    and figures 1-2. One HMM post-processing setting (max_gap, min_len) is
+    used directly -- the g/m and w/tau sweeps are Tier 2 work."""
+    results_dir.mkdir(parents=True, exist_ok=True)
+    with open(config_path) as f:
+        config = yaml.safe_load(f)
+
+    paths = config["paths"]
+    mask_lowercase = config["masking"] == "lowercase"
+    train_chroms = config["tier1"]["train"]
+    test_chroms = config["tier1"]["test"]
+    w = config["markov"]["window_sizes"][1]  # 200bp, per the Tier 1 plan
+    tau = config["markov"]["untuned_threshold"]  # 0.0, untuned baseline
+
+    islands_by_chrom = read_cpg_island_ext(paths["cpg_island_ext"])
+
+    print(f"training on {train_chroms} ...")
+    a_plus, a_minus, mean_len_plus, mean_len_minus = train_markov(
+        train_chroms, paths["genome_dir"], islands_by_chrom, mask_lowercase, config["markov"]["pseudocount"]
+    )
+    beta = log_odds(a_plus, a_minus)
+    log_a, log_pi = build_hmm(a_plus, a_minus, mean_len_plus, mean_len_minus)
+    np.savez(
+        results_dir / "model_tier1.npz",
+        a_plus=a_plus,
+        a_minus=a_minus,
+        beta=beta,
+        mean_len_plus=mean_len_plus,
+        mean_len_minus=mean_len_minus,
+    )
+    print(f"mean_len_plus={mean_len_plus:.1f}  mean_len_minus={mean_len_minus:.1f}")
+
+    per_chrom = []
+    for chrom in test_chroms:
+        print(f"evaluating {chrom} ...")
+        per_chrom.append(
+            evaluate_chromosome(
+                chrom, paths["genome_dir"], islands_by_chrom, mask_lowercase, beta, w, tau, log_a, log_pi, max_gap, min_len
+            )
+        )
+
+    combined_metrics = {}
+    for method in ("markov", "hmm_raw", "hmm_post"):
+        combined_metrics[method] = metrics(add_confusions(*(r["confusion"][method] for r in per_chrom)))
+
+    markov_time_total = sum(r["markov_time"] for r in per_chrom)
+    hmm_time_total = sum(r["hmm_time"] for r in per_chrom)
+    valid_mb = sum(r["n_valid_bases"] for r in per_chrom) / 1e6
+
+    with open(results_dir / "tier1_metrics.csv", "w") as f:
+        f.write("method,sensitivity,specificity,precision,f1,seconds_per_mb\n")
+        for method, seconds in [("markov", markov_time_total), ("hmm_raw", hmm_time_total), ("hmm_post", hmm_time_total)]:
+            m = combined_metrics[method]
+            f.write(
+                f"{method},{m['sensitivity']:.4f},{m['specificity']:.4f},"
+                f"{m['precision']:.4f},{m['f1']:.4f},{seconds / valid_mb:.4f}\n"
+            )
+    print(f"wrote {results_dir / 'tier1_metrics.csv'}")
+    for method, m in combined_metrics.items():
+        print(method, m)
+    print(f"markov: {markov_time_total:.2f}s total ({markov_time_total / valid_mb:.4f} s/Mb)")
+    print(f"hmm:    {hmm_time_total:.2f}s total ({hmm_time_total / valid_mb:.4f} s/Mb)")
+
+    length_sets = {
+        label: np.concatenate([r["lengths"][label] for r in per_chrom])
+        for label in ("UCSC cpgIslandExt", "Markov chain calls", "HMM raw calls", "HMM post-processed calls")
+    }
+    figure_call_lengths(length_sets, results_dir / "tier1_fig2_call_lengths.png")
+
+    # Figure 1: a representative island-containing locus on the first test
+    # chromosome. No EPDnew TSS data is downloaded yet, so this centers on
+    # an island midpoint rather than a true TSS -- captioned accordingly.
+    r0 = per_chrom[0]
+    if r0["island_intervals"]:
+        mid_island = r0["island_intervals"][len(r0["island_intervals"]) // 2]
+        center = (mid_island[0] + mid_island[1]) // 2
+        lo, hi = max(0, center - 3000), center + 3000
+        sel = (r0["markov_starts"] >= lo) & (r0["markov_starts"] < hi)
+        figure_promoter(
+            r0["markov_starts"][sel],
+            r0["markov_scores"][sel],
+            w,
+            tss=center,
+            strand="+",
+            truth=clip_intervals(r0["island_intervals"], lo, hi),
+            markov_calls=clip_intervals(r0["markov_calls"], lo, hi),
+            hmm_raw=clip_intervals(r0["hmm_raw_calls"], lo, hi),
+            hmm_post=clip_intervals(r0["hmm_post_calls"], lo, hi),
+            out_path=results_dir / "tier1_fig1_locus.png",
+            tau=tau,
+        )
+        print(f"wrote {results_dir / 'tier1_fig1_locus.png'} ({r0['chrom']}:{center}, not a true TSS)")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fold", choices=["A", "B"], help="real-chromosome fold (not wired up yet)")
+    parser.add_argument("--tier1", action="store_true", help="run on config.yaml's tier1 train/test chromosomes")
     parser.add_argument("--synthetic", action="store_true", help="run the pipeline on synthetic data")
+    parser.add_argument("--config", default="config.yaml")
     parser.add_argument("--results-dir", default="results")
+    parser.add_argument("--max-gap", type=int, default=50, help="HMM postprocess: merge calls separated by < this many bp")
+    parser.add_argument("--min-len", type=int, default=200, help="HMM postprocess: drop calls shorter than this")
     args = parser.parse_args()
 
     if args.fold:
-        raise NotImplementedError(
-            "real-chromosome mode needs data/ populated per the README; use --synthetic for now"
-        )
-    run_synthetic(Path(args.results_dir))
+        raise NotImplementedError("the full odd/even fold split is not wired up yet; use --tier1 or --synthetic")
+    if args.tier1:
+        run_tier1(Path(args.config), Path(args.results_dir), args.max_gap, args.min_len)
+    else:
+        run_synthetic(Path(args.results_dir))
 
 
 if __name__ == "__main__":
