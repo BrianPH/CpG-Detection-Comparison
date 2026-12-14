@@ -48,6 +48,13 @@ on synthetic data from `src/cpg/synth.py`.
 | `data/cpgIslandExt.txt.gz` | https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/cpgIslandExt.txt.gz | Drop `bin` column; keep main chromosomes. |
 | `data/Hs_EPDnew_006_hg38.bed` | EPDnew FTP, human version 006, hg38 | TSS windows; see plan section 1 for the UCSC `epdNew` track offset convention (+strand: `chromStart + 49`; -strand: `chromStart + 10`, i.e. `chromEnd - 50`) if using that track instead. |
 
+`hgdownload.soe.ucsc.edu` currently fails HTTPS certificate validation (a
+server-side issue, confirmed independent of any local proxy: other HTTPS
+hosts validate fine). Plain HTTP from the same host works and is what we
+used; verify the download against UCSC's published `md5sum.txt` in the
+same directory before trusting it, since integrity is not otherwise
+guaranteed over plain HTTP.
+
 Masking decision (`config.yaml: masking`): `cpgIslandExt` is computed on
 repeat-masked sequence. We use `lowercase` (soft-masked bases excluded, code
 4) throughout, matched against `cpgIslandExt`. Never mix this with
@@ -56,11 +63,16 @@ repeat-masked sequence. We use `lowercase` (soft-masked bases excluded, code
 ## Running
 
 ```bash
-pytest                    # unit tests, synthetic data only
-python scripts/run_all.py --fold A   # requires data/ to be populated
+pytest                      # unit tests, synthetic data only
+python scripts/run_all.py --synthetic             # synthetic smoke test, no data/ needed
+python scripts/run_all.py --tier1                 # train chr19/chr20, test chr21/chr22; needs data/ populated
 ```
 
 ## Status
 
-Tier 1 (synthetic-data pipeline, unit tests) in progress. Real genome
-download and fold evaluation not yet run in this environment.
+Tier 1 minimal result is done: trained on chr19/chr20, evaluated on
+chr21/chr22 (`results/tier1_metrics.csv`, `results/tier1_fig1_locus.png`,
+`results/tier1_fig2_call_lengths.png`). Figure 1 is centered on a
+cpgIslandExt island midpoint rather than a true TSS, since no EPDnew data
+has been downloaded yet -- that, the fold A/B odd/even split, the w/tau
+and g/m sweeps, and the Mayne et al. gene set are Tier 2/3 work.
