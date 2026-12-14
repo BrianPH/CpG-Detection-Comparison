@@ -34,6 +34,9 @@ def build_hmm(
     uniform base distribution within each strand, since the actual first
     base only matters through the `allowed` mask applied at position 0.
     """
+    if mean_len_plus <= 1.0 or mean_len_minus <= 1.0:
+        raise ValueError("mean_len_plus and mean_len_minus must be > 1 (p = 1/mean_len must be < 1)")
+
     p_plus = 1.0 / mean_len_plus
     p_minus = 1.0 / mean_len_minus
 
@@ -66,7 +69,7 @@ def viterbi(codes: np.ndarray, log_a: np.ndarray, log_pi: np.ndarray) -> np.ndar
     if n == 0:
         return np.array([], dtype=np.int64)
 
-    ptr = np.zeros((n, N_STATES), dtype=np.int64)
+    ptr = np.zeros((n, N_STATES), dtype=np.int8)  # state index 0-7 fits in a byte
     v = log_pi + _allowed(int(codes[0]))
     for i in range(1, n):
         x = int(codes[i])

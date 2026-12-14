@@ -51,6 +51,13 @@ def test_build_hmm_rows_sum_to_one_and_log_is_finite():
     assert np.isclose(np.exp(log_pi).sum(), 1.0)
 
 
+@pytest.mark.parametrize("mean_len_plus,mean_len_minus", [(1.0, 100.0), (0.5, 100.0), (100.0, 1.0)])
+def test_build_hmm_rejects_degenerate_mean_lengths(mean_len_plus, mean_len_minus):
+    a_plus, a_minus = exaggerated_matrices()
+    with pytest.raises(ValueError):
+        build_hmm(a_plus, a_minus, mean_len_plus, mean_len_minus)
+
+
 def test_hmm_recovers_planted_islands_with_exaggerated_matrices():
     a_plus, a_minus = exaggerated_matrices()
     codes, truth = generate_synthetic(
