@@ -74,26 +74,50 @@ MAIN_CHROMS = [f"chr{i}" for i in range(1, 23)]
 def read_cpg_island_ext(path: str | PathLike) -> dict[str, list[Interval]]:
     """Read cpgIslandExt.txt(.gz), dropping the `bin` column, keeping only
     chr1-chr22. Columns: bin, chrom, chromStart, chromEnd, name, length,
-    cpgNum, gcNum, perCpg, perGc, obsExp."""
+    cpgNum, gcNum, perCpg, perGc, obsExp.
+
+    Detects whether the leading `bin` column is present (11 fields) or
+    absent, e.g. a Table Browser export (10 fields), so a differently
+    exported file doesn't silently parse as all-empty."""
     main = set(MAIN_CHROMS)
     result: dict[str, list[Interval]] = {c: [] for c in MAIN_CHROMS}
+    total_lines = 0
     with _opener(path) as f:
         for line in f:
-            fields = line.rstrip("\n").split("\t")
-            chrom = fields[1]
+            line = line.rstrip("\n")
+            if not line:
+                continue
+            total_lines += 1
+            fields = line.split("\t")
+            if len(fields) == 11:
+                chrom, start, end = fields[1], fields[2], fields[3]
+            elif len(fields) == 10:
+                chrom, start, end = fields[0], fields[1], fields[2]
+            else:
+                raise ValueError(f"unexpected cpgIslandExt column count ({len(fields)}) in {path}")
             if chrom not in main:
                 continue
-            result[chrom].append((int(fields[2]), int(fields[3])))
+            result[chrom].append((int(start), int(end)))
+    if total_lines and not any(result.values()):
+        raise RuntimeError(
+            f"parsed {total_lines} lines from {path} but found no chr1-chr22 intervals; check column layout"
+        )
     return result
 
 
 def read_epdnew_bed(path: str | PathLike) -> list[dict]:
     """Read an EPDnew BED file (6 columns: chrom, chromStart, chromEnd,
     name, score, strand). Each feature spans 49 bp upstream of the TSS, the
-    TSS itself, and 10 bp downstream, so TSS = chromStart + 49 on the +
-    strand and chromEnd - 11 on the - strand. Verify this convention
-    against the Genome Browser on one + and one - strand gene before
-    trusting it on a new file."""
+    TSS itself, and 10 bp downstream (60 bp total in genomic +-strand
+    coordinates, regardless of the feature's own strand).
+
+    On the + strand, upstream is the low-coordinate side, so
+    TSS = chromStart + 49. On the - strand, transcription runs toward
+    decreasing coordinates, so upstream is the *high*-coordinate side and
+    downstream the low-coordinate side: TSS = chromStart + 10
+    (equivalently chromEnd - 50). Verify this convention against the
+    Genome Browser on one + and one - strand gene before trusting it on a
+    new file."""
     records = []
     with _opener(path) as f:
         for line in f:
@@ -103,7 +127,7 @@ def read_epdnew_bed(path: str | PathLike) -> list[dict]:
             chrom, start, end = fields[0], int(fields[1]), int(fields[2])
             name = fields[3] if len(fields) > 3 else ""
             strand = fields[5] if len(fields) > 5 else "+"
-            tss = start + 49 if strand == "+" else end - 11
+            tss = start + 49 if strand == "+" else start + 10
             records.append({"chrom": chrom, "tss": tss, "strand": strand, "name": name})
     return records
 

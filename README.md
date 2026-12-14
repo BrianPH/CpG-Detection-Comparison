@@ -46,7 +46,7 @@ on synthetic data from `src/cpg/synth.py`.
 |---|---|---|
 | `data/genome/<chrom>.fa.gz` | https://hgdownload.soe.ucsc.edu/goldenPath/hg38/bigZips/hg38.fa.gz | Soft-masked (repeats lowercase). Split into per-chromosome files; keep chr1-chr22 only, drop `_alt`, `_random`, `chrUn_*`, `chrM`. |
 | `data/cpgIslandExt.txt.gz` | https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/cpgIslandExt.txt.gz | Drop `bin` column; keep main chromosomes. |
-| `data/Hs_EPDnew_006_hg38.bed` | EPDnew FTP, human version 006, hg38 | TSS windows; see plan section 1 for the UCSC `epdNew` track offset convention (+strand: `chromStart + 49`; -strand: `chromEnd - 11`) if using that track instead. |
+| `data/Hs_EPDnew_006_hg38.bed` | EPDnew FTP, human version 006, hg38 | TSS windows; see plan section 1 for the UCSC `epdNew` track offset convention (+strand: `chromStart + 49`; -strand: `chromStart + 10`, i.e. `chromEnd - 50`) if using that track instead. |
 
 Masking decision (`config.yaml: masking`): `cpgIslandExt` is computed on
 repeat-masked sequence. We use `lowercase` (soft-masked bases excluded, code
