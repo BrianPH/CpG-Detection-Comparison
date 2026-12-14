@@ -49,30 +49,45 @@ def figure_promoter(
     hmm_raw: list[Interval],
     hmm_post: list[Interval],
     out_path: str | PathLike,
+    tau: float | None = None,
 ) -> None:
-    """Figure 1: normalised Markov log-odds score (line) plus horizontal
-    call bars for the reference track and each method, for one promoter.
-    The x-axis is distance from the TSS, oriented by `strand`."""
+    """Figure 1: raw Markov log-odds score (line), with the calling
+    threshold `tau` drawn as a reference line, plus horizontal call bars
+    for the reference track and each method, for one promoter. The x-axis
+    is distance from the TSS, oriented by `strand`.
+
+    The score is plotted on its own raw scale (not normalised) so that
+    where the line crosses `tau` is visible directly — that crossing is
+    what the figure exists to show."""
+    import numpy as np
+
     centers = score_starts + window_w / 2
     rel_centers = [_rel(c, tss, strand) for c in centers]
     order = sorted(range(len(rel_centers)), key=lambda i: rel_centers[i])
     rel_centers = [rel_centers[i] for i in order]
     ordered_scores = scores[order]
-    if ordered_scores.size:
-        lo, hi = ordered_scores.min(), ordered_scores.max()
-        norm_scores = (ordered_scores - lo) / (hi - lo + 1e-12)
-    else:
-        norm_scores = ordered_scores
 
     fig, ax = plt.subplots(figsize=(10, 4), facecolor=SURFACE)
     ax.set_facecolor(SURFACE)
-    ax.plot(rel_centers, norm_scores, color=INK, lw=1.5, label="Markov log-odds (normalised)")
+    ax.plot(rel_centers, ordered_scores, color=INK, lw=1.5, label="Markov log-odds score")
+    if tau is not None:
+        ax.axhline(tau, color=MUTED, lw=1, ls=":", label=f"tau = {tau:g}")
+
+    # Reserve a band below the lowest score for the four call tracks, so
+    # they stay on the same single axis as the score line instead of a
+    # second y-scale.
+    if ordered_scores.size:
+        score_lo, score_hi = float(np.min(ordered_scores)), float(np.max(ordered_scores))
+    else:
+        score_lo, score_hi = 0.0, 1.0
+    band = max(score_hi - score_lo, 1e-6) * 0.5
+    track_ys = [score_lo - band * frac for frac in (0.2, 0.4, 0.6, 0.8)]
 
     tracks = [
-        ("UCSC cpgIslandExt", truth, 0.9, COLOR_TRUTH),
-        ("Markov chain calls", markov_calls, 0.7, COLOR_MARKOV),
-        ("HMM raw calls", hmm_raw, 0.5, COLOR_HMM_RAW),
-        ("HMM post-processed calls", hmm_post, 0.3, COLOR_HMM_POST),
+        ("UCSC cpgIslandExt", truth, track_ys[0], COLOR_TRUTH),
+        ("Markov chain calls", markov_calls, track_ys[1], COLOR_MARKOV),
+        ("HMM raw calls", hmm_raw, track_ys[2], COLOR_HMM_RAW),
+        ("HMM post-processed calls", hmm_post, track_ys[3], COLOR_HMM_POST),
     ]
     for label, intervals, y, color in tracks:
         ax.plot([], [], color=color, lw=6, label=label)
@@ -83,8 +98,8 @@ def figure_promoter(
 
     ax.axvline(0, color=BASELINE, lw=0.75, ls="--")
     ax.set_xlabel(f"Distance from TSS (bp, {strand}-strand orientation)", color=INK)
-    ax.set_ylabel("Normalised score / call tracks", color=INK)
-    ax.set_ylim(-0.05, 1.05)
+    ax.set_ylabel("Markov log-odds score / call tracks", color=INK)
+    ax.set_ylim(score_lo - band * 1.05, score_hi + band * 0.1)
     ax.tick_params(colors=MUTED)
     for spine in ("top", "right"):
         ax.spines[spine].set_visible(False)
@@ -144,11 +159,13 @@ def figure_call_lengths(length_sets: dict[str, "object"], out_path: str | PathLi
 
 def figure_f1_heatmap(ws: list[int], taus: list[float], f1_grid, out_path: str | PathLike) -> None:
     """Optional supplement: F1 heatmap over window width w (rows) and
-    threshold tau (columns), using the single-hue sequential blue ramp."""
+    threshold tau (columns), using the single-hue sequential blue ramp.
+    Color scale is fixed to [0, 1] (F1's own range) so panels from
+    different runs stay comparable."""
     cmap = LinearSegmentedColormap.from_list("blue_seq", _BLUE_RAMP)
 
     fig, ax = plt.subplots(figsize=(6, 5), facecolor=SURFACE)
-    im = ax.imshow(f1_grid, aspect="auto", origin="lower", cmap=cmap)
+    im = ax.imshow(f1_grid, aspect="auto", origin="lower", cmap=cmap, vmin=0.0, vmax=1.0)
     ax.set_xticks(range(len(taus)))
     ax.set_xticklabels([f"{t:g}" for t in taus], rotation=45, ha="right", color=MUTED)
     ax.set_yticks(range(len(ws)))
