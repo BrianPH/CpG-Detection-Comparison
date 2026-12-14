@@ -38,6 +38,15 @@ def _rel(pos: int, tss: int, strand: str) -> int:
     return -d if strand == "-" else d
 
 
+def _score_range_with_tau(score_lo: float, score_hi: float, tau: float | None) -> tuple[float, float]:
+    """Widen (score_lo, score_hi) to include tau, if given, so the
+    threshold reference line is always inside the plotted range -- even
+    when every score in the window lies above (or below) it."""
+    if tau is None:
+        return score_lo, score_hi
+    return min(score_lo, tau), max(score_hi, tau)
+
+
 def figure_promoter(
     score_starts,
     scores,
@@ -80,6 +89,7 @@ def figure_promoter(
         score_lo, score_hi = float(np.min(ordered_scores)), float(np.max(ordered_scores))
     else:
         score_lo, score_hi = 0.0, 1.0
+    score_lo, score_hi = _score_range_with_tau(score_lo, score_hi, tau)
     band = max(score_hi - score_lo, 1e-6) * 0.5
     track_ys = [score_lo - band * frac for frac in (0.2, 0.4, 0.6, 0.8)]
 

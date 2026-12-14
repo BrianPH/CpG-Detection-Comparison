@@ -1,4 +1,3 @@
-import numpy as np
 import pytest
 
 from cpg.io import encode, read_cpg_island_ext, read_epdnew_bed
