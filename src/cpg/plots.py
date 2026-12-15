@@ -15,6 +15,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib.colors import LinearSegmentedColormap
 
 from cpg.regions import Interval
@@ -47,6 +48,28 @@ def _score_range_with_tau(score_lo: float, score_hi: float, tau: float | None) -
     return min(score_lo, tau), max(score_hi, tau)
 
 
+def _break_gaps(rel_centers: np.ndarray, scores: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Insert a NaN wherever consecutive (sorted) window centers are much
+    further apart than the typical step, so plotting the line doesn't
+    interpolate a score across a region that cpg.regions.segments() never
+    scored (an excluded-base gap on a real chromosome).
+
+    With 2 or fewer points there's no way to tell a real gap from the
+    typical spacing (a "typical step" needs at least two diffs to compare
+    against), so this is a no-op below that size -- cosmetic-only, and not
+    a concern in practice since a real figure has thousands of points."""
+    if rel_centers.size <= 2:
+        return rel_centers, scores
+    step = np.median(np.diff(rel_centers))
+    if not step > 0:
+        return rel_centers, scores
+    gap_after = np.flatnonzero(np.diff(rel_centers) > 3 * step)
+    return (
+        np.insert(rel_centers, gap_after + 1, np.nan),
+        np.insert(scores, gap_after + 1, np.nan),
+    )
+
+
 def figure_promoter(
     score_starts,
     scores,
@@ -68,13 +91,12 @@ def figure_promoter(
     The score is plotted on its own raw scale (not normalised) so that
     where the line crosses `tau` is visible directly — that crossing is
     what the figure exists to show."""
-    import numpy as np
-
     centers = score_starts + window_w / 2
-    rel_centers = [_rel(c, tss, strand) for c in centers]
-    order = sorted(range(len(rel_centers)), key=lambda i: rel_centers[i])
-    rel_centers = [rel_centers[i] for i in order]
-    ordered_scores = scores[order]
+    rel_centers = np.array([_rel(c, tss, strand) for c in centers], dtype=float)
+    order = np.argsort(rel_centers)
+    rel_centers = rel_centers[order]
+    ordered_scores = np.asarray(scores)[order]
+    rel_centers, ordered_scores = _break_gaps(rel_centers, ordered_scores)
 
     fig, ax = plt.subplots(figsize=(10, 4), facecolor=SURFACE)
     ax.set_facecolor(SURFACE)
@@ -85,8 +107,8 @@ def figure_promoter(
     # Reserve a band below the lowest score for the four call tracks, so
     # they stay on the same single axis as the score line instead of a
     # second y-scale.
-    if ordered_scores.size:
-        score_lo, score_hi = float(np.min(ordered_scores)), float(np.max(ordered_scores))
+    if np.any(np.isfinite(ordered_scores)):
+        score_lo, score_hi = float(np.nanmin(ordered_scores)), float(np.nanmax(ordered_scores))
     else:
         score_lo, score_hi = 0.0, 1.0
     score_lo, score_hi = _score_range_with_tau(score_lo, score_hi, tau)
@@ -127,8 +149,6 @@ def figure_call_lengths(length_sets: dict[str, "object"], out_path: str | PathLi
     each method. `length_sets` maps a label already matched to one of
     {"UCSC cpgIslandExt", "Markov chain calls", "HMM raw calls", "HMM
     post-processed calls"} to an array of call lengths."""
-    import numpy as np
-
     color_by_label = {
         "UCSC cpgIslandExt": COLOR_TRUTH,
         "Markov chain calls": COLOR_MARKOV,

@@ -31,6 +31,10 @@ markov:
   sweep_step: 10
   final_step: 1
   untuned_threshold: 0.0
+  # Single w used for the (untuned) Tier 1 run, as a standalone key rather
+  # than an index into window_sizes -- so editing the sweep list can't
+  # silently change what Tier 1 reports.
+  tier1_window: 200
 
 hmm:
   max_gaps: [0, 10, 25, 50, 100]

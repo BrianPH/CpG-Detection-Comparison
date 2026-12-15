@@ -1,0 +1,4 @@
+method,sensitivity,specificity,precision,f1,seconds_per_mb,n_eval_valid_bases,n_processed_bases
+markov,0.9951,0.7865,0.1087,0.1960,0.0306,34012032,34012032
+hmm_raw,0.9710,0.8952,0.1952,0.3250,4.6552,34012032,37579432
+hmm_post,0.9652,0.8997,0.2012,0.3330,4.6552,34012032,37579432
