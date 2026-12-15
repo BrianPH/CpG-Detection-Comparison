@@ -34,7 +34,11 @@ def build_hmm(
     uniform base distribution within each strand, since the actual first
     base only matters through the `allowed` mask applied at position 0.
     """
-    if mean_len_plus <= 1.0 or mean_len_minus <= 1.0:
+    # `not (x > 1.0)` (rather than `x <= 1.0`) also rejects NaN: NaN > 1.0
+    # is False either way round, so a silently-produced NaN mean length
+    # (e.g. np.mean([]) upstream) gets caught here instead of poisoning
+    # every log_a entry via log(nan).
+    if not (mean_len_plus > 1.0) or not (mean_len_minus > 1.0):
         raise ValueError("mean_len_plus and mean_len_minus must be > 1 (p = 1/mean_len must be < 1)")
 
     p_plus = 1.0 / mean_len_plus
