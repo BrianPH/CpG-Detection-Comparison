@@ -1,0 +1,48 @@
+# Configuration for CpG island detection: Markov chain vs 8-state HMM.
+#
+# Masking: cpgIslandExt is computed on repeat-masked sequence. "lowercase"
+# treats soft-masked (lowercase) bases as excluded (code 4), matching the
+# reference track. Never mix masking choices between training and evaluation.
+masking: lowercase  # lowercase | none
+
+paths:
+  genome_dir: data/genome          # one gzipped FASTA per chromosome
+  cpg_island_ext: data/cpgIslandExt.txt.gz
+  epdnew_bed: data/Hs_EPDnew_006_hg38.bed
+  results_dir: results
+
+folds:
+  A:
+    train: [chr1, chr3, chr5, chr7, chr9, chr11, chr13, chr15, chr17, chr19, chr21]
+    test:  [chr2, chr4, chr6, chr8, chr10, chr12, chr14, chr16, chr18, chr20, chr22]
+  B:
+    train: [chr2, chr4, chr6, chr8, chr10, chr12, chr14, chr16, chr18, chr20, chr22]
+    test:  [chr1, chr3, chr5, chr7, chr9, chr11, chr13, chr15, chr17, chr19, chr21]
+
+# Tier 1 minimal set, used until the full fold split is run.
+tier1:
+  train: [chr19, chr20]
+  test: [chr21, chr22]
+
+markov:
+  pseudocount: 1.0
+  window_sizes: [100, 200, 300, 500]
+  thresholds: [-0.2, -0.15, -0.1, -0.05, 0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6]
+  sweep_step: 10
+  final_step: 1
+  untuned_threshold: 0.0
+  # Single w used for the (untuned) Tier 1 run, as a standalone key rather
+  # than an index into window_sizes -- so editing the sweep list can't
+  # silently change what Tier 1 reports.
+  tier1_window: 200
+
+hmm:
+  max_gaps: [0, 10, 25, 50, 100]
+  min_lengths: [0, 50, 100, 200]
+
+tss_window:
+  upstream: 2500
+  downstream: 2500
+
+timing:
+  repeats: 3
