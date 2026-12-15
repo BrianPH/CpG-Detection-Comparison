@@ -47,7 +47,7 @@ def run_synthetic(results_dir: Path, seed: int = 0) -> None:
     mean_len_minus = float(np.mean(call_lengths(bg_runs)))
 
     w, tau = 200, 0.0
-    (starts, scores), markov_time = time_call(score_chromosome, codes, beta, w, 1)
+    (starts, scores), markov_time = time_call(score_chromosome, codes, beta, w, step=1)
     markov_calls = calls_from_scores(starts, scores, w, tau, codes.size)
     markov_metrics = metrics(confusion(intervals_to_mask(markov_calls, codes.size), truth, np.ones(codes.size, bool)))
 
@@ -89,8 +89,9 @@ def run_tier1(config_path: Path, results_dir: Path, max_gap: int, min_len: int) 
     mask_lowercase = config["masking"] == "lowercase"
     train_chroms = config["tier1"]["train"]
     test_chroms = config["tier1"]["test"]
-    w = config["markov"]["window_sizes"][1]  # 200bp, per the Tier 1 plan
+    w = config["markov"]["tier1_window"]
     tau = config["markov"]["untuned_threshold"]  # 0.0, untuned baseline
+    markov_repeats = config["timing"]["repeats"]
 
     islands_by_chrom = read_cpg_island_ext(paths["cpg_island_ext"])
 
@@ -115,7 +116,18 @@ def run_tier1(config_path: Path, results_dir: Path, max_gap: int, min_len: int) 
         print(f"evaluating {chrom} ...")
         per_chrom.append(
             evaluate_chromosome(
-                chrom, paths["genome_dir"], islands_by_chrom, mask_lowercase, beta, w, tau, log_a, log_pi, max_gap, min_len
+                chrom,
+                paths["genome_dir"],
+                islands_by_chrom,
+                mask_lowercase,
+                beta,
+                w,
+                tau,
+                log_a,
+                log_pi,
+                max_gap,
+                min_len,
+                markov_repeats=markov_repeats,
             )
         )
 
