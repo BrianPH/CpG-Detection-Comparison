@@ -52,7 +52,12 @@ def _break_gaps(rel_centers: np.ndarray, scores: np.ndarray) -> tuple[np.ndarray
     """Insert a NaN wherever consecutive (sorted) window centers are much
     further apart than the typical step, so plotting the line doesn't
     interpolate a score across a region that cpg.regions.segments() never
-    scored (an excluded-base gap on a real chromosome)."""
+    scored (an excluded-base gap on a real chromosome).
+
+    With 2 or fewer points there's no way to tell a real gap from the
+    typical spacing (a "typical step" needs at least two diffs to compare
+    against), so this is a no-op below that size -- cosmetic-only, and not
+    a concern in practice since a real figure has thousands of points."""
     if rel_centers.size <= 2:
         return rel_centers, scores
     step = np.median(np.diff(rel_centers))
