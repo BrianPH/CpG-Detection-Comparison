@@ -5,7 +5,7 @@ import pytest
 
 from cpg.hmm import build_hmm
 from cpg.markov import log_odds
-from cpg.pipeline import background_intervals, evaluate_chromosome, train_markov, valid_lengths
+from cpg.pipeline import background_intervals, decode_chromosome, evaluate_chromosome, train_markov, valid_lengths
 from cpg.synth import exaggerated_matrices
 
 
@@ -17,6 +17,23 @@ def test_background_intervals_are_gaps_between_sorted_islands():
 def test_background_intervals_empty_for_fewer_than_two_islands():
     assert background_intervals([]) == []
     assert background_intervals([(10, 20)]) == []
+
+
+def test_decode_chromosome_respects_min_len():
+    # Two valid segments (50bp, 10bp) separated by an excluded base.
+    # With min_len=2 (default) both get decoded; with min_len=50, the
+    # 10bp segment is skipped entirely -- not just excluded afterwards.
+    rng = np.random.default_rng(0)
+    seg1 = rng.integers(0, 4, size=50).astype(np.uint8)
+    seg2 = rng.integers(0, 4, size=10).astype(np.uint8)
+    codes = np.concatenate([seg1, [4], seg2])  # 4 = excluded
+    log_a, log_pi = build_hmm(*exaggerated_matrices(), mean_len_plus=20.0, mean_len_minus=20.0)
+
+    calls_default = decode_chromosome(codes, log_a, log_pi)
+    calls_restricted = decode_chromosome(codes, log_a, log_pi, min_len=50)
+
+    assert all(end <= 50 for start, end in calls_restricted)  # never touches seg2 (positions 51-60)
+    assert calls_restricted == [c for c in calls_default if c[1] <= 50]
 
 
 def test_background_intervals_skips_touching_islands():
@@ -112,12 +129,10 @@ def test_evaluate_chromosome_scores_all_methods_over_the_same_shared_domain(tmp_
         return c["TP"] + c["FP"] + c["TN"] + c["FN"]
 
     # All three share the same denominator: only seg2 (seg1 is 50bp,
-    # shorter than w=100, so markov never scores it -- and now neither
-    # does the HMM's confusion count, even though it did decode it).
+    # shorter than w=100, so markov never scores it -- and decode_chromosome
+    # is now called with min_len=w too, so the HMM never even decodes
+    # seg1, not just excluded from the confusion count after the fact).
     assert total("markov") == 300
     assert total("hmm_raw") == 300
     assert total("hmm_post") == 300
     assert result["n_eval_valid_bases"] == 300
-    # The HMM actually decoded more than that (seg1 + seg2); this is
-    # reported separately, for throughput normalisation, not accuracy.
-    assert result["n_hmm_processed_bases"] == 350

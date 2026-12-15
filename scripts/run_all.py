@@ -135,38 +135,30 @@ def run_tier1(config_path: Path, results_dir: Path, max_gap: int, min_len: int) 
     for method in ("markov", "hmm_raw", "hmm_post"):
         combined_metrics[method] = metrics(add_confusions(*(r["confusion"][method] for r in per_chrom)))
 
-    # All three methods are scored over the same eval domain (see
-    # pipeline.evaluate_chromosome), so this base count is identical for
+    # All three methods are both decoded/scored AND evaluated over the
+    # same domain now (pipeline.evaluate_chromosome calls
+    # decode_chromosome with min_len=w), so one base count applies to
     # every row -- reported per-row anyway so the shared denominator
     # behind the table is visible to a reader, not just asserted in a
     # docstring.
-    n_eval_valid_bases = sum(r["n_eval_valid_bases"] for r in per_chrom)
+    n_valid_bases = sum(r["n_eval_valid_bases"] for r in per_chrom)
     markov_time_total = sum(r["markov_time"] for r in per_chrom)
     hmm_time_total = sum(r["hmm_time"] for r in per_chrom)
-    # Throughput (not accuracy) is normalised per method by the bases it
-    # actually processed: the HMM decodes segments(min_len=2), a larger
-    # domain than the shared eval domain markov is restricted to.
-    markov_mb = n_eval_valid_bases / 1e6
-    hmm_mb = sum(r["n_hmm_processed_bases"] for r in per_chrom) / 1e6
+    mb = n_valid_bases / 1e6
 
     with open(results_dir / "tier1_metrics.csv", "w") as f:
-        f.write("method,sensitivity,specificity,precision,f1,seconds_per_mb,n_eval_valid_bases,n_processed_bases\n")
-        for method, seconds, mb in [
-            ("markov", markov_time_total, markov_mb),
-            ("hmm_raw", hmm_time_total, hmm_mb),
-            ("hmm_post", hmm_time_total, hmm_mb),
-        ]:
+        f.write("method,sensitivity,specificity,precision,f1,seconds_per_mb,n_valid_bases\n")
+        for method, seconds in [("markov", markov_time_total), ("hmm_raw", hmm_time_total), ("hmm_post", hmm_time_total)]:
             m = combined_metrics[method]
             f.write(
                 f"{method},{m['sensitivity']:.4f},{m['specificity']:.4f},"
-                f"{m['precision']:.4f},{m['f1']:.4f},{seconds / mb:.4f},"
-                f"{n_eval_valid_bases},{int(mb * 1e6)}\n"
+                f"{m['precision']:.4f},{m['f1']:.4f},{seconds / mb:.4f},{n_valid_bases}\n"
             )
     print(f"wrote {results_dir / 'tier1_metrics.csv'}")
     for method, m in combined_metrics.items():
         print(method, m)
-    print(f"markov: {markov_time_total:.2f}s total ({markov_time_total / markov_mb:.4f} s/Mb)")
-    print(f"hmm:    {hmm_time_total:.2f}s total ({hmm_time_total / hmm_mb:.4f} s/Mb)")
+    print(f"markov: {markov_time_total:.2f}s total ({markov_time_total / mb:.4f} s/Mb)")
+    print(f"hmm:    {hmm_time_total:.2f}s total ({hmm_time_total / mb:.4f} s/Mb)")
 
     length_sets = {
         label: np.concatenate([r["lengths"][label] for r in per_chrom])
@@ -195,6 +187,7 @@ def run_tier1(config_path: Path, results_dir: Path, max_gap: int, min_len: int) 
             hmm_post=clip_intervals(r0["hmm_post_calls"], lo, hi),
             out_path=results_dir / "tier1_fig1_locus.png",
             tau=tau,
+            center_label="island midpoint",
         )
         print(f"wrote {results_dir / 'tier1_fig1_locus.png'} ({r0['chrom']}:{center}, not a true TSS)")
 
