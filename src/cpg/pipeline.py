@@ -117,7 +117,8 @@ def evaluate_chromosome(
     min_len: int,
     repeats: int = 3,
 ) -> dict:
-    """Score + call + evaluate one test chromosome with both methods.
+    """Score + call + evaluate one test chromosome with all three methods
+    (markov, HMM raw, HMM post-processed).
     Returns per-chromosome confusion counts, call lists, call lengths, and
     timings so the caller can sum/concatenate across the test set.
 

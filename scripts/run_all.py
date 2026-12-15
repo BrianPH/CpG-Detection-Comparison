@@ -150,7 +150,7 @@ def run_tier1(config_path: Path, results_dir: Path, max_gap: int, min_len: int) 
     hmm_mb = sum(r["n_hmm_processed_bases"] for r in per_chrom) / 1e6
 
     with open(results_dir / "tier1_metrics.csv", "w") as f:
-        f.write("method,sensitivity,specificity,precision,f1,seconds_per_mb,n_eval_valid_bases\n")
+        f.write("method,sensitivity,specificity,precision,f1,seconds_per_mb,n_eval_valid_bases,n_processed_bases\n")
         for method, seconds, mb in [
             ("markov", markov_time_total, markov_mb),
             ("hmm_raw", hmm_time_total, hmm_mb),
@@ -159,7 +159,8 @@ def run_tier1(config_path: Path, results_dir: Path, max_gap: int, min_len: int) 
             m = combined_metrics[method]
             f.write(
                 f"{method},{m['sensitivity']:.4f},{m['specificity']:.4f},"
-                f"{m['precision']:.4f},{m['f1']:.4f},{seconds / mb:.4f},{n_eval_valid_bases}\n"
+                f"{m['precision']:.4f},{m['f1']:.4f},{seconds / mb:.4f},"
+                f"{n_eval_valid_bases},{int(mb * 1e6)}\n"
             )
     print(f"wrote {results_dir / 'tier1_metrics.csv'}")
     for method, m in combined_metrics.items():
