@@ -48,6 +48,15 @@ def _score_range_with_tau(score_lo: float, score_hi: float, tau: float | None) -
     return min(score_lo, tau), max(score_hi, tau)
 
 
+def _promoter_xlabel(strand: str, center_label: str) -> str:
+    """Strand is only meaningful relative to a real TSS; a non-TSS center
+    (e.g. a cpgIslandExt island midpoint) has no real strand, so it's
+    omitted from the label rather than printing an arbitrary one."""
+    if center_label == "TSS":
+        return f"Distance from TSS (bp, {strand}-strand orientation)"
+    return f"Distance from {center_label} (bp)"
+
+
 def _break_gaps(rel_centers: np.ndarray, scores: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Insert a NaN wherever consecutive (sorted) window centers are much
     further apart than the typical step, so plotting the line doesn't
@@ -82,11 +91,19 @@ def figure_promoter(
     hmm_post: list[Interval],
     out_path: str | PathLike,
     tau: float | None = None,
+    center_label: str = "TSS",
 ) -> None:
     """Figure 1: raw Markov log-odds score (line), with the calling
     threshold `tau` drawn as a reference line, plus horizontal call bars
     for the reference track and each method, for one promoter. The x-axis
-    is distance from the TSS, oriented by `strand`.
+    is distance from `center_label` (the position passed as `tss`).
+
+    `center_label` defaults to "TSS", in which case the strand is noted
+    too, since it's meaningful for a real transcription start site. For a
+    center that isn't a true TSS (e.g. a cpgIslandExt island midpoint,
+    used when no EPDnew data is available), pass e.g.
+    center_label="island midpoint" -- strand is arbitrary there, so it's
+    omitted from the axis label.
 
     The score is plotted on its own raw scale (not normalised) so that
     where the line crosses `tau` is visible directly — that crossing is
@@ -129,7 +146,7 @@ def figure_promoter(
             ax.plot([lo, hi], [y, y], color=color, lw=6, solid_capstyle="butt")
 
     ax.axvline(0, color=BASELINE, lw=0.75, ls="--")
-    ax.set_xlabel(f"Distance from TSS (bp, {strand}-strand orientation)", color=INK)
+    ax.set_xlabel(_promoter_xlabel(strand, center_label), color=INK)
     ax.set_ylabel("Markov log-odds score / call tracks", color=INK)
     ax.set_ylim(score_lo - band * 1.05, score_hi + band * 0.1)
     ax.tick_params(colors=MUTED)
@@ -138,9 +155,11 @@ def figure_promoter(
     for spine in ("left", "bottom"):
         ax.spines[spine].set_color(BASELINE)
     ax.grid(axis="y", color=GRID, lw=0.5)
-    ax.legend(loc="upper right", fontsize=8, frameon=False)
+    # Below the plot, not overlapping the score line: the line's peak can
+    # land anywhere, including the plot's corners.
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=3, fontsize=8, frameon=False)
     fig.tight_layout()
-    fig.savefig(out_path, facecolor=SURFACE)
+    fig.savefig(out_path, facecolor=SURFACE, dpi=300, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -183,7 +202,7 @@ def figure_call_lengths(length_sets: dict[str, "object"], out_path: str | PathLi
     ax.grid(color=GRID, lw=0.5)
     ax.legend(fontsize=8, frameon=False)
     fig.tight_layout()
-    fig.savefig(out_path, facecolor=SURFACE)
+    fig.savefig(out_path, facecolor=SURFACE, dpi=300)
     plt.close(fig)
 
 
@@ -205,5 +224,5 @@ def figure_f1_heatmap(ws: list[int], taus: list[float], f1_grid, out_path: str |
     cbar = fig.colorbar(im, ax=ax)
     cbar.set_label("F1", color=INK)
     fig.tight_layout()
-    fig.savefig(out_path, facecolor=SURFACE)
+    fig.savefig(out_path, facecolor=SURFACE, dpi=300)
     plt.close(fig)

@@ -91,12 +91,19 @@ def train_markov(
     return a_plus, a_minus, mean_len_plus, mean_len_minus
 
 
-def decode_chromosome(codes: np.ndarray, log_a: np.ndarray, log_pi: np.ndarray) -> list[Interval]:
+def decode_chromosome(codes: np.ndarray, log_a: np.ndarray, log_pi: np.ndarray, min_len: int = 2) -> list[Interval]:
     """Viterbi-decode one chromosome segment by segment (segments.py
     guarantees no segment contains an excluded base), stitching calls back
-    into whole-chromosome coordinates."""
+    into whole-chromosome coordinates.
+
+    `min_len` should be set to the same `w` the Markov scorer uses
+    (see evaluate_chromosome) so the HMM decodes exactly the segments the
+    Markov scorer can reach -- not some larger domain -- matching a
+    methods section that excludes repeat-masked bases identically for
+    both methods. The default of 2 (the smallest a Viterbi path can be)
+    is for callers that don't need that parity, e.g. ad hoc decoding."""
     calls: list[Interval] = []
-    for seg_start, seg_end in segments(codes, min_len=2):
+    for seg_start, seg_end in segments(codes, min_len=min_len):
         path = viterbi(codes[seg_start:seg_end], log_a, log_pi)
         for call_start, call_end in collapse_to_calls(path):
             calls.append((call_start + seg_start, call_end + seg_start))
@@ -131,11 +138,12 @@ def evaluate_chromosome(
     (confirmed by direct measurement: scoring each method over its own
     domain left markov's precision unchanged to 4dp while its sensitivity
     jumped, because the removed bases were exclusively TN/FN, not
-    predictions). segments(min_len=w) is a subset of what the HMM is
-    technically able to decode, so this does discard some real HMM
-    predictions from the headline table -- that's the point: a reviewer
-    comparing method A's score to method B's score needs a denominator
-    both actually faced."""
+    predictions). decode_chromosome is called with min_len=w so the HMM
+    doesn't just get restricted at the confusion-counting step -- it
+    never decodes those sub-w segments in the first place, matching a
+    methods section that says repeat-masked bases are excluded identically
+    for both methods: "processed" and "evaluated" base counts are now the
+    same number, not two different domains reconciled after the fact."""
     codes = load_chromosome_codes(chrom, genome_dir, mask_lowercase)
     n = codes.size
     island_intervals = merge_intervals(clip_intervals(islands_by_chrom.get(chrom, []), 0, n))
@@ -145,18 +153,13 @@ def evaluate_chromosome(
     (starts, scores), markov_time = time_call(score_chromosome, codes, beta, w, step=1, repeats=repeats)
     markov_calls = calls_from_scores(starts, scores, w, tau, n)
 
-    hmm_raw_calls, hmm_time = time_call(decode_chromosome, codes, log_a, log_pi, repeats=repeats)
+    hmm_raw_calls, hmm_time = time_call(decode_chromosome, codes, log_a, log_pi, min_len=w, repeats=repeats)
     hmm_post_calls = postprocess(hmm_raw_calls, max_gap=max_gap, min_len=min_len)
-    # decode_chromosome processes segments(min_len=2), a larger domain than
-    # eval_valid -- for throughput reporting (not accuracy), each method's
-    # time should be normalised by the bases it actually processed.
-    n_hmm_processed_bases = int(intervals_to_mask(segments(codes, min_len=2), n).sum())
 
     return {
         "chrom": chrom,
         "n_bases": n,
         "n_eval_valid_bases": int(eval_valid.sum()),
-        "n_hmm_processed_bases": n_hmm_processed_bases,
         "island_intervals": island_intervals,
         "markov_starts": starts,
         "markov_scores": scores,
