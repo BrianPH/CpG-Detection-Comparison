@@ -1,4 +1,4 @@
-method,sensitivity,specificity,precision,f1,seconds_per_mb
-markov,0.9951,0.7865,0.1087,0.1960,0.0280
-hmm_raw,0.9709,0.9034,0.1962,0.3264,4.6207
-hmm_post,0.9576,0.9091,0.2039,0.3361,4.6207
+method,sensitivity,specificity,precision,f1,seconds_per_mb,n_eval_valid_bases
+markov,0.9951,0.7865,0.1087,0.1960,0.0303,34012032
+hmm_raw,0.9710,0.8952,0.1952,0.3250,4.5026,34012032
+hmm_post,0.9652,0.8997,0.2012,0.3330,4.5026,34012032
