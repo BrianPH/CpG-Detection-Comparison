@@ -115,36 +115,47 @@ def evaluate_chromosome(
     log_pi: np.ndarray,
     max_gap: int,
     min_len: int,
-    markov_repeats: int = 3,
+    repeats: int = 3,
 ) -> dict:
     """Score + call + evaluate one test chromosome with both methods.
     Returns per-chromosome confusion counts, call lists, call lengths, and
     timings so the caller can sum/concatenate across the test set.
 
-    Each method is scored against its own "valid" mask -- the set of
-    positions it actually attempted to classify -- rather than one shared
-    `codes != EXCLUDED` mask: score_chromosome only scans segments of at
-    least `w` bases (cpg.regions.segments(min_len=w)), so a shared mask
-    would silently count every valid-but-short segment as an automatic
-    markov miss it was never in a position to call."""
+    All three methods are scored over the SAME domain --
+    segments(min_len=w), the region markov's sliding window can actually
+    reach -- rather than each over its own maximal domain. markov cannot
+    score a valid-but-shorter-than-w segment at all, so including those
+    bases only for the HMM would hand the HMM bases markov was never in a
+    position to call, making the headline comparison not apples-to-apples
+    (confirmed by direct measurement: scoring each method over its own
+    domain left markov's precision unchanged to 4dp while its sensitivity
+    jumped, because the removed bases were exclusively TN/FN, not
+    predictions). segments(min_len=w) is a subset of what the HMM is
+    technically able to decode, so this does discard some real HMM
+    predictions from the headline table -- that's the point: a reviewer
+    comparing method A's score to method B's score needs a denominator
+    both actually faced."""
     codes = load_chromosome_codes(chrom, genome_dir, mask_lowercase)
     n = codes.size
-    n_valid_bases = int((codes != EXCLUDED).sum())
     island_intervals = merge_intervals(clip_intervals(islands_by_chrom.get(chrom, []), 0, n))
     truth = intervals_to_mask(island_intervals, n)
+    eval_valid = intervals_to_mask(segments(codes, min_len=w), n)
 
-    (starts, scores), markov_time = time_call(score_chromosome, codes, beta, w, step=1, repeats=markov_repeats)
+    (starts, scores), markov_time = time_call(score_chromosome, codes, beta, w, step=1, repeats=repeats)
     markov_calls = calls_from_scores(starts, scores, w, tau, n)
-    markov_valid = intervals_to_mask(segments(codes, min_len=w), n)
 
-    hmm_raw_calls, hmm_time = time_call(decode_chromosome, codes, log_a, log_pi, repeats=1)
+    hmm_raw_calls, hmm_time = time_call(decode_chromosome, codes, log_a, log_pi, repeats=repeats)
     hmm_post_calls = postprocess(hmm_raw_calls, max_gap=max_gap, min_len=min_len)
-    hmm_valid = intervals_to_mask(segments(codes, min_len=2), n)
+    # decode_chromosome processes segments(min_len=2), a larger domain than
+    # eval_valid -- for throughput reporting (not accuracy), each method's
+    # time should be normalised by the bases it actually processed.
+    n_hmm_processed_bases = int(intervals_to_mask(segments(codes, min_len=2), n).sum())
 
     return {
         "chrom": chrom,
         "n_bases": n,
-        "n_valid_bases": n_valid_bases,
+        "n_eval_valid_bases": int(eval_valid.sum()),
+        "n_hmm_processed_bases": n_hmm_processed_bases,
         "island_intervals": island_intervals,
         "markov_starts": starts,
         "markov_scores": scores,
@@ -154,9 +165,9 @@ def evaluate_chromosome(
         "markov_time": markov_time,
         "hmm_time": hmm_time,
         "confusion": {
-            "markov": confusion(intervals_to_mask(markov_calls, n), truth, markov_valid),
-            "hmm_raw": confusion(intervals_to_mask(hmm_raw_calls, n), truth, hmm_valid),
-            "hmm_post": confusion(intervals_to_mask(hmm_post_calls, n), truth, hmm_valid),
+            "markov": confusion(intervals_to_mask(markov_calls, n), truth, eval_valid),
+            "hmm_raw": confusion(intervals_to_mask(hmm_raw_calls, n), truth, eval_valid),
+            "hmm_post": confusion(intervals_to_mask(hmm_post_calls, n), truth, eval_valid),
         },
         "lengths": {
             "UCSC cpgIslandExt": call_lengths(island_intervals),

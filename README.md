@@ -60,6 +60,18 @@ repeat-masked sequence. We use `lowercase` (soft-masked bases excluded, code
 4) throughout, matched against `cpgIslandExt`. Never mix this with
 `masking: none` between training and evaluation.
 
+Evaluation domain: `cpg.markov.score_chromosome` only scans segments of at
+least `w` bases (`cpg.regions.segments(min_len=w)`), so a valid-but-shorter
+segment is a position the Markov scorer could never call, while the HMM
+can still decode it. `cpg.pipeline.evaluate_chromosome` therefore scores
+all three methods (markov, HMM raw, HMM post-processed) against that same
+`segments(min_len=w)` domain for the headline metrics table, not each
+method's own maximal domain -- otherwise the HMM would be compared against
+bases the Markov scorer was never in a position to call, which inflates
+the Markov numbers without the HMM getting equivalent credit. The HMM's
+own larger domain (`segments(min_len=2)`) is still used to normalise its
+timing/throughput number, since that reflects the work it actually did.
+
 ## Running
 
 ```bash

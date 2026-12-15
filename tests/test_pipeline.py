@@ -73,13 +73,14 @@ def test_train_markov_uses_valid_base_length_not_raw_span(tmp_path):
     assert np.allclose(a_plus.sum(axis=1), 1.0)
 
 
-def test_evaluate_chromosome_scores_each_method_over_its_own_valid_domain(tmp_path):
+def test_evaluate_chromosome_scores_all_methods_over_the_same_shared_domain(tmp_path):
     # Three valid segments separated by N-gaps: 50bp (too short for a
     # w=100 markov window, long enough for the HMM's min_len=2), 300bp
     # (long enough for both), and 1bp (too short for either). Regression
-    # test for confusion() previously being computed against one shared
-    # `codes != EXCLUDED` mask regardless of what each method actually
-    # scanned.
+    # test: all three methods' confusion totals must match the SAME
+    # domain (segments(min_len=w) -- what markov can reach), not each
+    # method's own maximal domain, or the headline comparison hands the
+    # HMM bases markov was never in a position to call.
     genome_dir = tmp_path / "genome"
     seg1 = "ACGT" * 12 + "AC"  # 50bp
     seg2 = "ACGT" * 75  # 300bp
@@ -110,6 +111,13 @@ def test_evaluate_chromosome_scores_each_method_over_its_own_valid_domain(tmp_pa
         c = result["confusion"][method]
         return c["TP"] + c["FP"] + c["TN"] + c["FN"]
 
-    assert total("markov") == 300  # only seg2 (seg1 is 50bp, shorter than w=100)
-    assert total("hmm_raw") == 350  # seg1 + seg2 (seg3 is 1bp, shorter than min_len=2)
-    assert total("hmm_post") == 350
+    # All three share the same denominator: only seg2 (seg1 is 50bp,
+    # shorter than w=100, so markov never scores it -- and now neither
+    # does the HMM's confusion count, even though it did decode it).
+    assert total("markov") == 300
+    assert total("hmm_raw") == 300
+    assert total("hmm_post") == 300
+    assert result["n_eval_valid_bases"] == 300
+    # The HMM actually decoded more than that (seg1 + seg2); this is
+    # reported separately, for throughput normalisation, not accuracy.
+    assert result["n_hmm_processed_bases"] == 350
