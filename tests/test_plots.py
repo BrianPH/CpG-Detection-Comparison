@@ -1,6 +1,8 @@
+import struct
+
 import numpy as np
 
-from cpg.plots import _break_gaps, _score_range_with_tau
+from cpg.plots import _break_gaps, _promoter_xlabel, _score_range_with_tau, figure_promoter
 
 
 def test_score_range_widens_to_include_tau_above_range():
@@ -77,3 +79,43 @@ def test_break_gaps_inserts_nan_at_multiple_gaps():
     assert np.all(np.isnan(out_scores[nan_idxs]))
     non_nan = out_centers[~np.isnan(out_centers)]
     assert non_nan.tolist() == centers.tolist()  # order and values preserved
+
+
+def test_promoter_xlabel_notes_strand_for_a_true_tss():
+    assert _promoter_xlabel("+", "TSS") == "Distance from TSS (bp, +-strand orientation)"
+    assert _promoter_xlabel("-", "TSS") == "Distance from TSS (bp, --strand orientation)"
+
+
+def test_promoter_xlabel_omits_strand_for_a_non_tss_center():
+    # Strand is arbitrary for e.g. an island midpoint, so it must not
+    # appear in the label -- printing it would misleadingly imply the
+    # center has a real transcriptional orientation.
+    assert _promoter_xlabel("+", "island midpoint") == "Distance from island midpoint (bp)"
+
+
+def _png_dimensions(path) -> tuple[int, int]:
+    with open(path, "rb") as f:
+        data = f.read(24)
+    width, height = struct.unpack(">II", data[16:24])
+    return width, height
+
+
+def test_figure_promoter_exports_at_300_dpi(tmp_path):
+    out_path = tmp_path / "fig1.png"
+    figure_promoter(
+        score_starts=np.arange(0, 100, 10),
+        scores=np.linspace(-1, 1, 10),
+        window_w=10,
+        tss=50,
+        strand="+",
+        truth=[(40, 60)],
+        markov_calls=[(42, 58)],
+        hmm_raw=[(45, 55)],
+        hmm_post=[(45, 55)],
+        out_path=out_path,
+        tau=0.0,
+    )
+    width, _ = _png_dimensions(out_path)
+    # figsize=(10, 4) at 100 dpi (matplotlib's default) would be ~1000px
+    # wide; at 300 dpi it's ~3000px even after bbox_inches="tight" cropping.
+    assert width > 2000
